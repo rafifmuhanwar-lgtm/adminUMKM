@@ -152,14 +152,26 @@ function setState(updates) {
     render();
 }
 
-function navigate(page) {
+function navigate(page, direction = 'next') {
     AppState.currentPage = page;
     AppState.cart = [];
     AppState.editingProduct = null;
     AppState.editingExpense = null;
     AppState.editingDebt = null;
     AppState.viewingTransaction = null;
-    render();
+
+    // Animate page transition
+    const app = document.getElementById('app');
+    app.style.opacity = '0';
+    app.style.transform = direction === 'next' ? 'translateX(20px)' : 'translateX(-20px)';
+
+    setTimeout(() => {
+        render();
+        app.style.transition = 'all 0.3s ease';
+        app.style.opacity = '1';
+        app.style.transform = 'translateX(0)';
+    }, 150);
+
     updatePageTitle();
     closeSidebar();
 }
@@ -813,6 +825,9 @@ function viewTransaction(id) {
         <button class="btn btn-primary btn-block mt-4" onclick="printInvoice('${t.id}')">
             🖨️ Cetak Nota
         </button>
+        <button class="btn btn-secondary btn-block mt-2" onclick="downloadInvoiceAsImage('${t.id}')">
+            📥 Download Gambar
+        </button>
     `;
 
     showModal('Nota Transaksi', content);
@@ -872,6 +887,92 @@ function printInvoice(id) {
     `;
 
     window.print();
+}
+
+function downloadInvoiceAsImage(id) {
+    const t = AppState.transactions.find(tr => tr.id === id);
+    if (!t) return;
+
+    const invoiceContent = `
+        <div class="invoice" style="padding: 20px; background: white; max-width: 400px;">
+            <div class="invoice-header" style="text-align: center; margin-bottom: 20px;">
+                <div class="invoice-logo" style="font-size: 48px;">🏪</div>
+                <div class="invoice-business-name" style="font-size: 18px; font-weight: bold; margin-top: 8px;">${AppState.settings.businessName}</div>
+                <div class="invoice-address" style="font-size: 12px; color: #666; margin-top: 4px;">${AppState.settings.businessAddress}</div>
+                <div class="invoice-number" style="font-size: 14px; font-weight: bold; margin-top: 8px;">${t.invoiceNumber}</div>
+                <div class="invoice-number" style="font-size: 12px; color: #666;">${Utils.formatDateTime(t.date)}</div>
+            </div>
+
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #333;">
+                        <th style="text-align: left; padding: 8px 4px;">Item</th>
+                        <th style="text-align: right; padding: 8px 4px;">Qty</th>
+                        <th style="text-align: right; padding: 8px 4px;">Harga</th>
+                        <th style="text-align: right; padding: 8px 4px;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${t.items.map(item => `
+                        <tr style="border-bottom: 1px solid #eee;">
+                            <td style="text-align: left; padding: 8px 4px;">${item.productName}</td>
+                            <td style="text-align: right; padding: 8px 4px;">${item.qty}</td>
+                            <td style="text-align: right; padding: 8px 4px;">${Utils.formatCurrency(item.price)}</td>
+                            <td style="text-align: right; padding: 8px 4px;">${Utils.formatCurrency(item.price * item.qty)}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+
+            <div class="invoice-total" style="margin-top: 20px; border-top: 2px solid #333; padding-top: 12px;">
+                <div class="invoice-total-row grand" style="display: flex; justify-content: space-between; font-weight: bold; font-size: 16px;">
+                    <span>TOTAL</span>
+                    <span>${Utils.formatCurrency(t.total)}</span>
+                </div>
+                <div class="invoice-total-row" style="display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px;">
+                    <span>Pembayaran</span>
+                    <span>${t.paymentMethod}</span>
+                </div>
+            </div>
+
+            <div class="invoice-footer" style="text-align: center; margin-top: 24px; font-size: 12px; color: #666;">
+                Terima kasih atas kunjungan Anda! 🙏
+            </div>
+        </div>
+    `;
+
+    // Create a temporary container
+    const container = document.createElement('div');
+    container.innerHTML = invoiceContent;
+    container.style.position = 'absolute';
+    container.style.left = '-9999px';
+    document.body.appendChild(container);
+
+    // Use html2canvas to capture the invoice
+    if (typeof html2canvas !== 'undefined') {
+        html2canvas(container.querySelector('.invoice'), {
+            backgroundColor: '#ffffff',
+            scale: 2
+        }).then(canvas => {
+            // Create download link
+            const link = document.createElement('a');
+            link.download = `Nota-${t.invoiceNumber}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+
+            // Clean up
+            document.body.removeChild(container);
+            showToast('Nota berhasil diunduh! 📥');
+        }).catch(err => {
+            console.error('Error generating image:', err);
+            document.body.removeChild(container);
+            showToast('Gagal mengunduh nota', 'error');
+        });
+    } else {
+        // Fallback: show toast if html2canvas is not loaded
+        showToast('html2canvas belum dimuat, coba lagi sebentar', 'warning');
+        document.body.removeChild(container);
+    }
 }
 
 // ============================================
@@ -1273,6 +1374,37 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeModal();
     });
+
+    // Swipe navigation for main content
+    let touchStartX = 0;
+    let touchEndX = 0;
+    const mainContent = document.getElementById('main-content');
+
+    mainContent.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+    }, { passive: true });
+
+    mainContent.addEventListener('touchend', (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        handleSwipe();
+    }, { passive: true });
+
+    function handleSwipe() {
+        const swipeThreshold = 50;
+        const diff = touchStartX - touchEndX;
+
+        if (Math.abs(diff) > swipeThreshold) {
+            const currentIndex = NAV_ITEMS.findIndex(n => n.id === AppState.currentPage);
+
+            if (diff > 0 && currentIndex < NAV_ITEMS.length - 1) {
+                // Swipe left - go to next page
+                navigate(NAV_ITEMS[currentIndex + 1].id, 'next');
+            } else if (diff < 0 && currentIndex > 0) {
+                // Swipe right - go to previous page
+                navigate(NAV_ITEMS[currentIndex - 1].id, 'prev');
+            }
+        }
+    }
 });
 
 // Make functions globally accessible for onclick handlers
@@ -1288,6 +1420,7 @@ window.completeTransaction = completeTransaction;
 window.showTransactionHistory = showTransactionHistory;
 window.viewTransaction = viewTransaction;
 window.printInvoice = printInvoice;
+window.downloadInvoiceAsImage = downloadInvoiceAsImage;
 window.showExpenseForm = showExpenseForm;
 window.saveExpense = saveExpense;
 window.deleteExpense = deleteExpense;
