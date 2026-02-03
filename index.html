@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Admin UMKM - Aplikasi manajemen usaha kecil menengah">
+    <title>Admin UMKM - Kelola Usaha Anda</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <!-- Sidebar Navigation (Desktop) -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="logo">
+                <span class="logo-icon">📊</span>
+                <span class="logo-text">Admin UMKM</span>
+            </div>
+        </div>
+        <nav class="sidebar-nav" id="sidebar-nav">
+            <!-- Navigation items will be rendered by JS -->
+        </nav>
+        <div class="sidebar-footer">
+            <div class="business-info">
+                <span class="business-icon">🏪</span>
+                <span class="business-name" id="business-name">Toko Saya</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content" id="main-content">
+        <header class="top-header">
+            <button class="menu-toggle" id="menu-toggle">☰</button>
+            <h1 class="page-title" id="page-title">Dashboard</h1>
+            <div class="header-actions">
+                <span class="current-date" id="current-date"></span>
+            </div>
+        </header>
+
+        <!-- Dynamic Content Container -->
+        <div class="content-container" id="app">
+            <!-- Content will be rendered by JS -->
+        </div>
+    </main>
+
+    <!-- Bottom Navigation (Mobile) -->
+    <nav class="bottom-nav" id="bottom-nav">
+        <!-- Navigation items will be rendered by JS -->
+    </nav>
+
+    <!-- Modal Container -->
+    <div class="modal-overlay" id="modal-overlay">
+        <div class="modal" id="modal">
+            <div class="modal-header">
+                <h2 class="modal-title" id="modal-title">Modal</h2>
+                <button class="modal-close" id="modal-close">✕</button>
+            </div>
+            <div class="modal-body" id="modal-body">
+                <!-- Modal content will be rendered by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast">
+        <span class="toast-message" id="toast-message"></span>
+    </div>
+
+    <!-- Print Area (Hidden) -->
+    <div class="print-area" id="print-area">
+        <!-- Invoice content for printing -->
+    </div>
+
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>
