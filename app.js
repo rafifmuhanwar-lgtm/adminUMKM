@@ -152,26 +152,14 @@ function setState(updates) {
     render();
 }
 
-function navigate(page, direction = 'next') {
+function navigate(page) {
     AppState.currentPage = page;
     AppState.cart = [];
     AppState.editingProduct = null;
     AppState.editingExpense = null;
     AppState.editingDebt = null;
     AppState.viewingTransaction = null;
-
-    // Animate page transition
-    const app = document.getElementById('app');
-    app.style.opacity = '0';
-    app.style.transform = direction === 'next' ? 'translateX(20px)' : 'translateX(-20px)';
-
-    setTimeout(() => {
-        render();
-        app.style.transition = 'all 0.3s ease';
-        app.style.opacity = '1';
-        app.style.transform = 'translateX(0)';
-    }, 150);
-
+    render();
     updatePageTitle();
     closeSidebar();
 }
@@ -1398,10 +1386,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (diff > 0 && currentIndex < NAV_ITEMS.length - 1) {
                 // Swipe left - go to next page
-                navigate(NAV_ITEMS[currentIndex + 1].id, 'next');
+                navigate(NAV_ITEMS[currentIndex + 1].id);
             } else if (diff < 0 && currentIndex > 0) {
                 // Swipe right - go to previous page
-                navigate(NAV_ITEMS[currentIndex - 1].id, 'prev');
+                navigate(NAV_ITEMS[currentIndex - 1].id);
             }
         }
     }
