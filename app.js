@@ -10,20 +10,25 @@
 // ============================================
 
 const AppState = {
+    isLoggedIn: false,
+    currentUser: null,
     currentPage: 'dashboard',
     products: [],
     transactions: [],
     expenses: [],
     debts: [],
     cart: [],
+    users: [], // System users/roles (if any)
+    availableUsers: [], // User accounts for login
     settings: {
-        businessName: 'Toko UMKM Saya',
-        businessAddress: 'Jl. Contoh No. 123, Kota',
+        businessName: 'Toko Saya',
+        businessAddress: 'Alamat Toko',
         businessPhone: '08123456789'
     },
     editingProduct: null,
     editingExpense: null,
     editingDebt: null,
+    editingUser: null,
     viewingTransaction: null,
     reportFilter: 'today'
 };
@@ -35,7 +40,8 @@ const NAV_ITEMS = [
     { id: 'transactions', label: 'Transaksi', icon: '🛒' },
     { id: 'expenses', label: 'Pengeluaran', icon: '💸' },
     { id: 'reports', label: 'Laporan', icon: '📈' },
-    { id: 'debts', label: 'Hutang', icon: '📋' }
+    { id: 'debts', label: 'Hutang', icon: '📋' },
+    { id: 'users', label: 'User', icon: '👤' }
 ];
 
 // ============================================
@@ -120,26 +126,49 @@ const Utils = {
 const Storage = {
     save() {
         const data = {
+            availableUsers: AppState.availableUsers,
+            // We save the data globally for this simple implementation
+            // In a real app, products/transactions would be per user
             products: AppState.products,
             transactions: AppState.transactions,
             expenses: AppState.expenses,
             debts: AppState.debts,
+            users: AppState.users,
             settings: AppState.settings
         };
         localStorage.setItem('adminUMKM', JSON.stringify(data));
+
+        if (AppState.isLoggedIn && AppState.currentUser) {
+            localStorage.setItem('adminUMKM_session', JSON.stringify(AppState.currentUser));
+        } else {
+            localStorage.removeItem('adminUMKM_session');
+        }
     },
 
     load() {
         const data = localStorage.getItem('adminUMKM');
         if (data) {
             const parsed = JSON.parse(data);
+            AppState.availableUsers = parsed.availableUsers || [];
             AppState.products = parsed.products || [];
             AppState.transactions = parsed.transactions || [];
             AppState.expenses = parsed.expenses || [];
             AppState.debts = parsed.debts || [];
+            AppState.users = parsed.users || [];
             AppState.settings = parsed.settings || AppState.settings;
         }
-        // No dummy data - start fresh, user will input their own data
+
+        const session = localStorage.getItem('adminUMKM_session');
+        if (session) {
+            AppState.currentUser = JSON.parse(session);
+            AppState.isLoggedIn = true;
+            // Load user specific settings if they vary
+            if (AppState.currentUser.businessName) {
+                AppState.settings.businessName = AppState.currentUser.businessName;
+                AppState.settings.businessAddress = AppState.currentUser.businessAddress;
+                AppState.settings.businessPhone = AppState.currentUser.businessPhone;
+            }
+        }
     }
 };
 
@@ -153,11 +182,17 @@ function setState(updates) {
 }
 
 function navigate(page) {
+    if (!AppState.isLoggedIn) {
+        AppState.currentPage = 'auth';
+        render();
+        return;
+    }
     AppState.currentPage = page;
     AppState.cart = [];
     AppState.editingProduct = null;
     AppState.editingExpense = null;
     AppState.editingDebt = null;
+    AppState.editingUser = null;
     AppState.viewingTransaction = null;
     render();
     updatePageTitle();
@@ -166,6 +201,24 @@ function navigate(page) {
 
 function render() {
     const app = document.getElementById('app');
+    const sidebar = document.getElementById('sidebar');
+    const bottomNav = document.getElementById('bottom-nav');
+    const topHeader = document.querySelector('.top-header');
+
+    if (!AppState.isLoggedIn) {
+        if (sidebar) sidebar.style.display = 'none';
+        if (bottomNav) bottomNav.style.display = 'none';
+        if (topHeader) topHeader.style.display = 'none';
+        document.body.classList.add('auth-mode');
+        app.innerHTML = AuthPage();
+        return;
+    }
+
+    if (sidebar) sidebar.style.display = '';
+    if (bottomNav) bottomNav.style.display = '';
+    if (topHeader) topHeader.style.display = '';
+    document.body.classList.remove('auth-mode');
+
     let content = '';
 
     switch (AppState.currentPage) {
@@ -187,12 +240,21 @@ function render() {
         case 'debts':
             content = DebtsPage();
             break;
+        case 'users':
+            content = UsersPage();
+            break;
         default:
             content = DashboardPage();
     }
 
     app.innerHTML = content;
     renderNavigation();
+    updateBusinessInfo();
+}
+
+function updateBusinessInfo() {
+    const businessNameEl = document.getElementById('business-name');
+    if (businessNameEl) businessNameEl.textContent = AppState.settings.businessName;
 }
 
 function renderNavigation() {
@@ -217,6 +279,20 @@ function renderNavigation() {
 
     sidebarNav.innerHTML = sidebarItems;
     bottomNav.innerHTML = bottomItems;
+
+    // Add logout button if not already there
+    const sidebarFooter = document.querySelector('.sidebar-footer');
+    if (sidebarFooter && !document.getElementById('logout-container')) {
+        const logoutBtn = `
+            <div class="sidebar-logout" id="logout-container">
+                <button class="btn-logout" onclick="logout()">
+                    <span>🚪</span>
+                    <span>Keluar</span>
+                </button>
+            </div>
+        `;
+        sidebarFooter.insertAdjacentHTML('beforeend', logoutBtn);
+    }
 }
 
 function updatePageTitle() {
@@ -227,37 +303,192 @@ function updatePageTitle() {
 
 function updateCurrentDate() {
     const dateEl = document.getElementById('current-date');
+    if (!dateEl) return;
     dateEl.textContent = Utils.formatDate(new Date().toISOString());
 }
 
 // ============================================
-// SECTION 5: MODAL & TOAST
+// SECTION 4.5: UI HELPERS
 // ============================================
 
-function showModal(title, content) {
-    document.getElementById('modal-title').textContent = title;
-    document.getElementById('modal-body').innerHTML = content;
-    document.getElementById('modal-overlay').classList.add('active');
-}
-
-function closeModal() {
-    document.getElementById('modal-overlay').classList.remove('active');
-}
+let toastTimer = null;
 
 function showToast(message, type = 'success') {
     const toast = document.getElementById('toast');
     const toastMessage = document.getElementById('toast-message');
-    toast.className = 'toast active ' + type;
+    if (!toast || !toastMessage) return;
+
     toastMessage.textContent = message;
-    setTimeout(() => toast.classList.remove('active'), 3000);
+    toast.classList.remove('success', 'error', 'warning');
+    if (type) toast.classList.add(type);
+    toast.classList.add('active');
+
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+        toast.classList.remove('active');
+    }, 2500);
+}
+
+function showModal(title, content) {
+    const overlay = document.getElementById('modal-overlay');
+    const titleEl = document.getElementById('modal-title');
+    const bodyEl = document.getElementById('modal-body');
+    if (!overlay || !titleEl || !bodyEl) return;
+
+    titleEl.textContent = title || '';
+    bodyEl.innerHTML = content || '';
+    overlay.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeModal() {
+    const overlay = document.getElementById('modal-overlay');
+    const bodyEl = document.getElementById('modal-body');
+    if (!overlay) return;
+
+    overlay.classList.remove('active');
+    if (bodyEl) bodyEl.innerHTML = '';
+    document.body.style.overflow = '';
 }
 
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('active');
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return;
+    sidebar.classList.toggle('active');
 }
 
 function closeSidebar() {
-    document.getElementById('sidebar').classList.remove('active');
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return;
+    sidebar.classList.remove('active');
+}
+
+// ============================================
+// SECTION 5.1: AUTH COMPONENT
+// ============================================
+
+let authMode = 'login'; // 'login' or 'register'
+
+function AuthPage() {
+    return `
+        <div class="auth-container animate-fadeIn">
+            <div class="auth-card">
+                <div class="auth-header">
+                    <div class="logo">
+                        <span class="logo-icon">📊</span>
+                        <span class="logo-text">Admin UMKM</span>
+                    </div>
+                    <h2>${authMode === 'login' ? 'Selamat Datang Kembali' : 'Daftar Akun Baru'}</h2>
+                    <p>${authMode === 'login' ? 'Silakan masuk untuk mengelola usaha Anda' : 'Lengkapi data untuk memulai manajemen UMKM'}</p>
+                </div>
+                
+                <form onsubmit="${authMode === 'login' ? 'handleLogin(event)' : 'handleRegister(event)'}">
+                    ${authMode === 'register' ? `
+                        <div class="form-group">
+                            <label class="form-label">Nama Bisnis / Toko</label>
+                            <input type="text" class="form-input" id="reg-business-name" placeholder="Contoh: Toko Berkah" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Alamat Lengkap</label>
+                            <input type="text" class="form-input" id="reg-business-address" placeholder="Jl. Mawar No. 123" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Nomor WhatsApp</label>
+                            <input type="tel" class="form-input" id="reg-business-phone" placeholder="08123456789" required>
+                        </div>
+                        <hr class="form-divider">
+                    ` : ''}
+                    
+                    <div class="form-group">
+                        <label class="form-label">Username</label>
+                        <input type="text" class="form-input" id="auth-username" placeholder="Masukkan username" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-input" id="auth-password" placeholder="Masukkan password" required>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary btn-block btn-lg mt-4">
+                        ${authMode === 'login' ? 'Masuk Sekarang' : 'Daftar Akun'}
+                    </button>
+                </form>
+                
+                <div class="auth-footer">
+                    <p>${authMode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'} 
+                        <a href="javascript:void(0)" onclick="toggleAuthMode()">
+                            ${authMode === 'login' ? 'Daftar di sini' : 'Masuk di sini'}
+                        </a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function toggleAuthMode() {
+    authMode = authMode === 'login' ? 'register' : 'login';
+    render();
+}
+
+function handleLogin(e) {
+    e.preventDefault();
+    const username = document.getElementById('auth-username').value;
+    const password = document.getElementById('auth-password').value;
+
+    const user = AppState.availableUsers.find(u => u.username === username && u.password === password);
+
+    if (user) {
+        AppState.isLoggedIn = true;
+        AppState.currentUser = user;
+        AppState.settings.businessName = user.businessName;
+        AppState.settings.businessAddress = user.businessAddress;
+        AppState.settings.businessPhone = user.businessPhone;
+
+        Storage.save();
+        showToast('Login berhasil! Selamat datang ' + user.username);
+        render();
+    } else {
+        showToast('Username atau password salah', 'error');
+    }
+}
+
+function handleRegister(e) {
+    e.preventDefault();
+    const businessName = document.getElementById('reg-business-name').value;
+    const businessAddress = document.getElementById('reg-business-address').value;
+    const businessPhone = document.getElementById('reg-business-phone').value;
+    const username = document.getElementById('auth-username').value;
+    const password = document.getElementById('auth-password').value;
+
+    if (AppState.availableUsers.find(u => u.username === username)) {
+        showToast('Username sudah digunakan', 'error');
+        return;
+    }
+
+    const newUser = {
+        id: Utils.generateId(),
+        username,
+        password,
+        businessName,
+        businessAddress,
+        businessPhone
+    };
+
+    AppState.availableUsers.push(newUser);
+    Storage.save();
+
+    showToast('Registrasi berhasil! Silakan login.');
+    authMode = 'login';
+    render();
+}
+
+function logout() {
+    if (confirm('Apakah Anda yakin ingin keluar?')) {
+        AppState.isLoggedIn = false;
+        AppState.currentUser = null;
+        Storage.save();
+        render();
+    }
 }
 
 // ============================================
@@ -626,6 +857,26 @@ function TransactionForm() {
                 </select>
             </div>
 
+            <div class="user-data-section mt-4">
+                <h4 class="form-section-title">📋 Data Customer (untuk Struk)</h4>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Nama Customer</label>
+                        <input type="text" class="form-input" id="customer-name" placeholder="Nama Pembeli">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">No. HP</label>
+                        <input type="tel" class="form-input" id="customer-phone" placeholder="08123456789">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Email</label>
+                        <input type="email" class="form-input" id="customer-email" placeholder="email@contoh.com">
+                    </div>
+                </div>
+            </div>
+
             <button class="btn btn-primary btn-lg btn-block mt-4" onclick="completeTransaction()">
                 ✅ Selesaikan Transaksi
             </button>
@@ -679,9 +930,22 @@ function updateCartQty(productId, delta) {
 }
 
 function completeTransaction() {
-    if (AppState.cart.length === 0) return;
+    if (AppState.cart.length === 0) {
+        showToast('Keranjang masih kosong!', 'error');
+        return;
+    }
 
-    const paymentMethod = document.getElementById('payment-method').value;
+    // Check if all items have buyPrice
+    const itemsWithoutBuyPrice = AppState.cart.filter(c => !c.buyPrice);
+    if (itemsWithoutBuyPrice.length > 0) {
+        showToast('Ada produk tanpa harga modal!', 'error');
+        return;
+    }
+
+    const paymentMethod = document.getElementById('payment-method')?.value || 'Tunai';
+    const customerName = document.getElementById('customer-name')?.value || '';
+    const customerPhone = document.getElementById('customer-phone')?.value || '';
+    const customerEmail = document.getElementById('customer-email')?.value || '';
     const items = AppState.cart.map(c => ({
         productId: c.productId,
         productName: c.productName,
@@ -700,7 +964,12 @@ function completeTransaction() {
         subtotal,
         total: subtotal,
         paymentMethod,
-        profit
+        profit,
+        customer: {
+            name: customerName,
+            phone: customerPhone,
+            email: customerEmail
+        }
     };
 
     // Update stock
@@ -759,71 +1028,104 @@ function viewTransaction(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
 
-    const content = `
-        <div class="invoice">
-            <div class="invoice-header">
-                <div class="invoice-logo">🏪</div>
-                <div class="invoice-business-name">${AppState.settings.businessName}</div>
-                <div class="invoice-address">${AppState.settings.businessAddress}</div>
-                <div class="invoice-number">${t.invoiceNumber}</div>
-                <div class="invoice-number">${Utils.formatDateTime(t.date)}</div>
-            </div>
+    const customerInfo = t.customer ? [
+        t.customer.name ? `<div class="invoice-customer-row"><span class="label">Customer:</span> <span class="value">${t.customer.name}</span></div>` : '',
+        t.customer.phone ? `<div class="invoice-customer-row"><span class="label">HP:</span> <span class="value">${t.customer.phone}</span></div>` : '',
+        t.customer.email ? `<div class="invoice-customer-row"><span class="label">Email:</span> <span class="value">${t.customer.email}</span></div>` : ''
+    ].filter(Boolean).join('') : '';
 
+    const content = `
+        <div class="invoice" id="invoice-receipt">
+            <div class="invoice-header">
+                <div class="invoice-title">STRUK PENJUALAN</div>
+                <div class="invoice-business-name">${AppState.settings.businessName}</div>
+                <div class="invoice-business-info">${AppState.settings.businessAddress}</div>
+                <div class="invoice-business-info">Telp: ${AppState.settings.businessPhone}</div>
+            </div>
+            
+            <div class="invoice-divider"></div>
+            
+            <div class="invoice-info">
+                <div class="invoice-info-row">
+                    <span>No. Struk:</span>
+                    <span>${t.invoiceNumber}</span>
+                </div>
+                <div class="invoice-info-row">
+                    <span>Tanggal:</span>
+                    <span>${Utils.formatDateTime(t.date + 'T' + new Date().toTimeString().split(' ')[0])}</span>
+                </div>
+                <div class="invoice-info-row">
+                    <span>Kasir:</span>
+                    <span>${AppState.currentUser?.username || 'Admin'}</span>
+                </div>
+                <div class="invoice-info-row">
+                    <span>Metode:</span>
+                    <span>${t.paymentMethod}</span>
+                </div>
+            </div>
+            
+            <div class="invoice-divider"></div>
+            
             <table class="invoice-table">
                 <thead>
                     <tr>
                         <th>Item</th>
-                        <th class="text-right">Qty</th>
-                        <th class="text-right">Harga</th>
-                        <th class="text-right">Total</th>
+                        <th style="text-align: center">Qty</th>
+                        <th style="text-align: right">Total</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${t.items.map(item => `
                         <tr>
-                            <td>${item.productName}</td>
-                            <td class="text-right">${item.qty}</td>
-                            <td class="text-right">${Utils.formatCurrency(item.price)}</td>
-                            <td class="text-right">${Utils.formatCurrency(item.price * item.qty)}</td>
+                            <td>
+                                <div>${item.productName}</div>
+                                <div style="font-size: 10px; color: #666">${Utils.formatCurrency(item.price)}</div>
+                            </td>
+                            <td style="text-align: center">${item.qty}</td>
+                            <td style="text-align: right">${Utils.formatCurrency(item.price * item.qty)}</td>
                         </tr>
                     `).join('')}
                 </tbody>
             </table>
-
-            <div class="invoice-total">
-                <div class="invoice-total-row">
-                    <span>Subtotal</span>
-                    <span>${Utils.formatCurrency(t.subtotal)}</span>
-                </div>
-                <div class="invoice-total-row grand">
+            
+            <div class="invoice-divider"></div>
+            
+            <div class="invoice-summary">
+                <div class="invoice-summary-row total">
                     <span>TOTAL</span>
                     <span>${Utils.formatCurrency(t.total)}</span>
                 </div>
-                <div class="invoice-total-row">
-                    <span>Pembayaran</span>
-                    <span>${t.paymentMethod}</span>
-                </div>
             </div>
-
+            
+            ${customerInfo ? `
+                <div class="invoice-customer-info">
+                    ${customerInfo}
+                </div>
+            ` : ''}
+            
             <div class="invoice-footer">
-                Terima kasih atas kunjungan Anda! 🙏
+                <p>Terima kasih atas kunjungan Anda!</p>
+                <p>Barang yang sudah dibeli tidak dapat ditukar/dikembalikan</p>
             </div>
         </div>
-
-        <button class="btn btn-primary btn-block mt-4" onclick="printInvoice('${t.id}')">
-            🖨️ Cetak Nota
-        </button>
-        <button class="btn btn-secondary btn-block mt-2" onclick="downloadInvoiceAsImage('${t.id}')">
-            📥 Download Gambar
-        </button>
+        
+        <div class="invoice-actions mt-4">
+            <button class="btn btn-primary btn-block" onclick="printInvoice('${t.id}')">🖨️ Cetak Struk</button>
+            <button class="btn btn-success btn-block" onclick="downloadInvoiceAsImage('${t.id}')">📥 Download Struk (PNG)</button>
+        </div>
     `;
-
-    showModal('Nota Transaksi', content);
+    showModal('Struk Transaksi', content);
 }
 
 function printInvoice(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
+
+    const customerInfo = t.customer ? [
+        t.customer.name ? `<div style="margin-top: 8px; font-size: 12px;"><strong>Customer:</strong> ${t.customer.name}</div>` : '',
+        t.customer.phone ? `<div style="font-size: 12px;"><strong>HP:</strong> ${t.customer.phone}</div>` : '',
+        t.customer.email ? `<div style="font-size: 12px;"><strong>Email:</strong> ${t.customer.email}</div>` : ''
+    ].filter(Boolean).join('') : '';
 
     const printArea = document.getElementById('print-area');
     printArea.innerHTML = `
@@ -834,6 +1136,7 @@ function printInvoice(id) {
                 <div class="invoice-address">${AppState.settings.businessAddress}</div>
                 <div class="invoice-number">${t.invoiceNumber}</div>
                 <div class="invoice-number">${Utils.formatDateTime(t.date)}</div>
+                ${customerInfo ? `<div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ccc;">${customerInfo}</div>` : ''}
             </div>
 
             <table class="invoice-table">
@@ -881,6 +1184,12 @@ function downloadInvoiceAsImage(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
 
+    const customerInfo = t.customer ? [
+        t.customer.name ? `<div style="margin-top: 8px;"><strong>Customer:</strong> ${t.customer.name}</div>` : '',
+        t.customer.phone ? `<div><strong>HP:</strong> ${t.customer.phone}</div>` : '',
+        t.customer.email ? `<div><strong>Email:</strong> ${t.customer.email}</div>` : ''
+    ].filter(Boolean).join('') : '';
+
     const invoiceContent = `
         <div class="invoice" style="padding: 20px; background: white; max-width: 400px;">
             <div class="invoice-header" style="text-align: center; margin-bottom: 20px;">
@@ -889,6 +1198,7 @@ function downloadInvoiceAsImage(id) {
                 <div class="invoice-address" style="font-size: 12px; color: #666; margin-top: 4px;">${AppState.settings.businessAddress}</div>
                 <div class="invoice-number" style="font-size: 14px; font-weight: bold; margin-top: 8px;">${t.invoiceNumber}</div>
                 <div class="invoice-number" style="font-size: 12px; color: #666;">${Utils.formatDateTime(t.date)}</div>
+                ${customerInfo ? `<div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ccc; font-size: 12px; text-align: left;">${customerInfo}</div>` : ''}
             </div>
 
             <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
@@ -927,7 +1237,8 @@ function downloadInvoiceAsImage(id) {
                 Terima kasih atas kunjungan Anda! 🙏
             </div>
         </div>
-    `;
+        `;
+
 
     // Create a temporary container
     const container = document.createElement('div');
@@ -944,7 +1255,7 @@ function downloadInvoiceAsImage(id) {
         }).then(canvas => {
             // Create download link
             const link = document.createElement('a');
-            link.download = `Nota-${t.invoiceNumber}.png`;
+            link.download = `Nota - ${t.invoiceNumber}.png`;
             link.href = canvas.toDataURL('image/png');
             link.click();
 
@@ -1086,12 +1397,12 @@ function ReportsPage() {
     return `
         <div class="animate-fadeIn">
             <div class="tabs">
-                <button class="tab ${AppState.reportFilter === 'today' ? 'active' : ''}" 
-                        onclick="setReportFilter('today')">Hari Ini</button>
-                <button class="tab ${AppState.reportFilter === 'week' ? 'active' : ''}" 
-                        onclick="setReportFilter('week')">Minggu Ini</button>
-                <button class="tab ${AppState.reportFilter === 'month' ? 'active' : ''}" 
-                        onclick="setReportFilter('month')">Bulan Ini</button>
+                <button class="tab ${AppState.reportFilter === 'today' ? 'active' : ''}"
+                    onclick="setReportFilter('today')">Hari Ini</button>
+                <button class="tab ${AppState.reportFilter === 'week' ? 'active' : ''}"
+                    onclick="setReportFilter('week')">Minggu Ini</button>
+                <button class="tab ${AppState.reportFilter === 'month' ? 'active' : ''}"
+                    onclick="setReportFilter('month')">Bulan Ini</button>
             </div>
 
             ${ReportContent()}
@@ -1197,9 +1508,9 @@ function DebtsPage() {
             </div>
 
             <div class="tabs mb-4">
-                <button class="tab active" onclick="filterDebts('all')">Semua</button>
-                <button class="tab" onclick="filterDebts('unpaid')">Belum Lunas</button>
-                <button class="tab" onclick="filterDebts('paid')">Lunas</button>
+                <button class="tab active" onclick="filterDebts('all', event)">Semua</button>
+                <button class="tab" onclick="filterDebts('unpaid', event)">Belum Lunas</button>
+                <button class="tab" onclick="filterDebts('paid', event)">Lunas</button>
             </div>
 
             <div id="debts-list">
@@ -1209,10 +1520,11 @@ function DebtsPage() {
     `;
 }
 
-function filterDebts(filter) {
+function filterDebts(filter, evt) {
     const tabs = document.querySelectorAll('.tab');
     tabs.forEach(t => t.classList.remove('active'));
-    event.target.classList.add('active');
+    const target = evt?.target || (typeof event !== 'undefined' ? event.target : null);
+    if (target) target.classList.add('active');
 
     let filtered = AppState.debts;
     if (filter === 'unpaid') filtered = AppState.debts.filter(d => !d.isPaid);
@@ -1323,7 +1635,173 @@ function deleteDebt(id) {
 }
 
 // ============================================
-// SECTION 12: EVENT LISTENERS & INIT
+// SECTION 12: USERS COMPONENT
+// ============================================
+
+function UsersPage() {
+    return `
+        <div class="animate-fadeIn">
+            <div class="section-header">
+                <h2 class="section-title">Kelola User</h2>
+                <button class="btn btn-primary" onclick="showUserForm()">+ Tambah User</button>
+            </div>
+            
+            ${UserList()}
+        </div>
+    `;
+}
+
+function UserList() {
+    const users = AppState.users;
+
+    if (users.length === 0) {
+        return `
+            <div class="empty-state">
+                <div class="empty-state-icon">👤</div>
+                <div class="empty-state-title">Belum Ada User</div>
+                <div class="empty-state-text">Tambahkan user untuk mengakses sistem</div>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="card">
+            <div class="card-body" style="padding: 0;">
+                ${users.map(u => `
+                    <div class="list-item">
+                        <div class="list-item-icon">👤</div>
+                        <div class="list-item-content">
+                            <div class="list-item-title">${u.name}</div>
+                            <div class="list-item-subtitle">
+                                ${u.username} • ${u.role}
+                                ${u.phone ? `• ${u.phone}` : ''}
+                                ${u.email ? `• ${u.email}` : ''}
+                            </div>
+                        </div>
+                        <div class="list-item-actions">
+                            <button class="btn btn-secondary btn-icon" onclick="editUser('${u.id}')">✏️</button>
+                            <button class="btn btn-danger btn-icon" onclick="deleteUser('${u.id}')">🗑️</button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function showUserForm(user = null) {
+    AppState.editingUser = user;
+    const title = user ? 'Edit User' : 'Tambah User';
+    const content = `
+        <form onsubmit="saveUser(event)">
+            <div class="form-group">
+                <label class="form-label">Nama Lengkap</label>
+                <input type="text" class="form-input" id="user-name" 
+                       value="${user?.name || ''}" required placeholder="Nama lengkap user">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">Username</label>
+                    <input type="text" class="form-input" id="user-username" 
+                           value="${user?.username || ''}" required placeholder="Username login">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Password</label>
+                    <input type="password" class="form-input" id="user-password" 
+                           placeholder="${user ? 'Kosongkan jika tidak diubah' : 'Password login'}" ${user ? '' : 'required'}>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">Role</label>
+                    <select class="form-select" id="user-role" required>
+                        <option value="Admin" ${user?.role === 'Admin' ? 'selected' : ''}>Admin</option>
+                        <option value="Kasir" ${user?.role === 'Kasir' ? 'selected' : ''}>Kasir</option>
+                        <option value="Owner" ${user?.role === 'Owner' ? 'selected' : ''}>Owner</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">No. HP</label>
+                    <input type="tel" class="form-input" id="user-phone" 
+                           value="${user?.phone || ''}" placeholder="08123456789">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Email</label>
+                    <input type="email" class="form-input" id="user-email" 
+                           value="${user?.email || ''}" placeholder="email@contoh.com">
+                </div>
+            </div>
+            <div class="modal-footer" style="padding: 0; border: none; margin-top: var(--space-4);">
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>
+                <button type="submit" class="btn btn-primary">Simpan</button>
+            </div>
+        </form>
+    `;
+    showModal(title, content);
+}
+
+function editUser(id) {
+    const user = AppState.users.find(u => u.id === id);
+    if (user) {
+        showUserForm(user);
+    }
+}
+
+function saveUser(e) {
+    e.preventDefault();
+    const name = document.getElementById('user-name').value;
+    const username = document.getElementById('user-username').value;
+    const password = document.getElementById('user-password').value;
+    const role = document.getElementById('user-role').value;
+    const phone = document.getElementById('user-phone').value;
+    const email = document.getElementById('user-email').value;
+
+    if (AppState.editingUser) {
+        const idx = AppState.users.findIndex(u => u.id === AppState.editingUser.id);
+        AppState.users[idx] = {
+            ...AppState.users[idx],
+            name,
+            username,
+            role,
+            phone,
+            email
+        };
+        // Update password if provided
+        if (password) {
+            AppState.users[idx].password = password;
+        }
+        showToast('User berhasil diupdate');
+    } else {
+        AppState.users.push({
+            id: Utils.generateId(),
+            name,
+            username,
+            password,
+            role,
+            phone,
+            email
+        });
+        showToast('User berhasil ditambahkan');
+    }
+
+    Storage.save();
+    closeModal();
+    render();
+}
+
+function deleteUser(id) {
+    if (confirm('Hapus user ini?')) {
+        AppState.users = AppState.users.filter(u => u.id !== id);
+        Storage.save();
+        render();
+        showToast('User dihapus', 'warning');
+    }
+}
+
+// ============================================
+// SECTION 13: EVENT LISTENERS & INIT
 // ============================================
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1420,3 +1898,15 @@ window.deleteDebt = deleteDebt;
 window.filterDebts = filterDebts;
 window.closeModal = closeModal;
 window.setState = setState;
+window.handleLogin = handleLogin;
+window.handleRegister = handleRegister;
+window.logout = logout;
+window.toggleAuthMode = toggleAuthMode;
+window.showUserForm = showUserForm;
+window.saveUser = saveUser;
+window.editUser = editUser;
+window.deleteUser = deleteUser;
+window.previewImage = previewImage;
+window.filterProducts = filterProducts;
+window.addToCart = addToCart;
+window.updateCartQty = updateCartQty;
