@@ -1750,6 +1750,7 @@ body {
     margin-bottom: var(--space-4);
     position: relative;
     overflow: hidden;
+    display: block;
 }
 
 .image-upload-area:hover {
@@ -1775,11 +1776,10 @@ body {
 
 .upload-input {
     position: absolute;
-    inset: 0;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
     opacity: 0;
-    cursor: pointer;
-    height: 100%;
-    width: 100%;
 }
 
 .upload-placeholder {

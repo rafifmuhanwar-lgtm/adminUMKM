@@ -658,14 +658,14 @@ function showProductForm(product = null) {
     const title = product ? 'Edit Produk' : 'Tambah Produk';
     const content = `
         <form onsubmit="saveProduct(event)">
-            <div class="image-upload-area ${product?.image ? 'has-image' : ''}" onclick="document.getElementById('product-image-input').click()">
-                <input type="file" id="product-image-input" class="upload-input" accept="image/*" onchange="previewImage(event)">
+            <input type="file" id="product-image-input" class="upload-input" accept="image/*" onchange="previewImage(event)">
+            <label class="image-upload-area ${product?.image ? 'has-image' : ''}" for="product-image-input">
                 <div class="upload-placeholder">
                     <span class="upload-icon">📷</span>
                     <span>Klik untuk upload foto</span>
                 </div>
                 <img id="image-preview" class="image-preview" src="${product?.image || ''}">
-            </div>
+            </label>
 
             <div class="form-group">
                 <label class="form-label">Nama Produk</label>
