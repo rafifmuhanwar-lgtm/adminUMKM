@@ -18,7 +18,6 @@ const AppState = {
     expenses: [],
     debts: [],
     cart: [],
-    users: [], // System users/roles (if any)
     availableUsers: [], // User accounts for login
     settings: {
         businessName: 'Toko Saya',
@@ -28,7 +27,6 @@ const AppState = {
     editingProduct: null,
     editingExpense: null,
     editingDebt: null,
-    editingUser: null,
     transactionTab: 'products',
     transactionSearch: '',
     reportFilter: 'today'
@@ -42,7 +40,7 @@ const NAV_ITEMS = [
     { id: 'expenses', label: 'Pengeluaran', icon: '💸' },
     { id: 'reports', label: 'Laporan', icon: '📈' },
     { id: 'debts', label: 'Hutang', icon: '📋' },
-    { id: 'users', label: 'User', icon: '👤' }
+    { id: 'profile', label: 'Profil', icon: '⚙️' }
 ];
 
 // ============================================
@@ -138,7 +136,6 @@ const Storage = {
             transactions: AppState.transactions,
             expenses: AppState.expenses,
             debts: AppState.debts,
-            users: AppState.users,
             settings: AppState.settings
         };
 
@@ -209,7 +206,6 @@ const Storage = {
             AppState.transactions = parsed.transactions || [];
             AppState.expenses = parsed.expenses || [];
             AppState.debts = parsed.debts || [];
-            AppState.users = parsed.users || [];
             AppState.settings = parsed.settings || AppState.settings;
         }
 
@@ -247,7 +243,6 @@ function navigate(page) {
     AppState.editingProduct = null;
     AppState.editingExpense = null;
     AppState.editingDebt = null;
-    AppState.editingUser = null;
     AppState.transactionTab = 'products';
     render();
     updatePageTitle();
@@ -295,8 +290,8 @@ function render() {
         case 'debts':
             content = DebtsPage();
             break;
-        case 'users':
-            content = UsersPage();
+        case 'profile':
+            content = ProfilePage();
             break;
         default:
             content = DashboardPage();
@@ -1706,169 +1701,110 @@ function deleteDebt(id) {
 }
 
 // ============================================
-// SECTION 12: USERS COMPONENT
+// SECTION 12.5: PROFILE COMPONENT
 // ============================================
 
-function UsersPage() {
+function ProfilePage() {
+    const user = AppState.currentUser || {};
+
     return `
         <div class="animate-fadeIn">
             <div class="section-header">
-                <h2 class="section-title">Kelola User</h2>
-                <button class="btn btn-primary" onclick="showUserForm()">+ Tambah User</button>
+                <h2 class="section-title">Profil Toko & Akun</h2>
             </div>
-            
-            ${UserList()}
-        </div>
-    `;
-}
 
-function UserList() {
-    const users = AppState.users;
+            <div class="card">
+                <div class="card-body">
+                    <form onsubmit="saveProfile(event)">
+                        <div class="form-group">
+                            <label class="form-label">Nama Toko</label>
+                            <input type="text" class="form-input" id="profile-business-name"
+                                   value="${user.businessName || AppState.settings.businessName || ''}" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Alamat Toko</label>
+                            <input type="text" class="form-input" id="profile-business-address"
+                                   value="${user.businessAddress || AppState.settings.businessAddress || ''}" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Nomor HP / WhatsApp</label>
+                            <input type="tel" class="form-input" id="profile-business-phone"
+                                   value="${user.businessPhone || AppState.settings.businessPhone || ''}" required>
+                        </div>
 
-    if (users.length === 0) {
-        return `
-            <div class="empty-state">
-                <div class="empty-state-icon">👤</div>
-                <div class="empty-state-title">Belum Ada User</div>
-                <div class="empty-state-text">Tambahkan user untuk mengakses sistem</div>
-            </div>
-        `;
-    }
-
-    return `
-        <div class="card">
-            <div class="card-body" style="padding: 0;">
-                ${users.map(u => `
-                    <div class="list-item">
-                        <div class="list-item-icon">👤</div>
-                        <div class="list-item-content">
-                            <div class="list-item-title">${u.name}</div>
-                            <div class="list-item-subtitle">
-                                ${u.username} • ${u.role}
-                                ${u.phone ? `• ${u.phone}` : ''}
-                                ${u.email ? `• ${u.email}` : ''}
+                        <div class="form-section-title">Akun Login</div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Username</label>
+                                <input type="text" class="form-input" id="profile-username"
+                                       value="${user.username || ''}" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Password Baru</label>
+                                <input type="password" class="form-input" id="profile-password"
+                                       placeholder="Kosongkan jika tidak diubah">
                             </div>
                         </div>
-                        <div class="list-item-actions">
-                            <button class="btn btn-secondary btn-icon" onclick="editUser('${u.id}')">✏️</button>
-                            <button class="btn btn-danger btn-icon" onclick="deleteUser('${u.id}')">🗑️</button>
-                        </div>
-                    </div>
-                `).join('')}
+
+                        <button type="submit" class="btn btn-primary btn-block mt-4">Simpan Perubahan</button>
+                    </form>
+                </div>
             </div>
         </div>
     `;
 }
 
-function showUserForm(user = null) {
-    AppState.editingUser = user;
-    const title = user ? 'Edit User' : 'Tambah User';
-    const content = `
-        <form onsubmit="saveUser(event)">
-            <div class="form-group">
-                <label class="form-label">Nama Lengkap</label>
-                <input type="text" class="form-input" id="user-name" 
-                       value="${user?.name || ''}" required placeholder="Nama lengkap user">
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">Username</label>
-                    <input type="text" class="form-input" id="user-username" 
-                           value="${user?.username || ''}" required placeholder="Username login">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Password</label>
-                    <input type="password" class="form-input" id="user-password" 
-                           placeholder="${user ? 'Kosongkan jika tidak diubah' : 'Password login'}" ${user ? '' : 'required'}>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">Role</label>
-                    <select class="form-select" id="user-role" required>
-                        <option value="Admin" ${user?.role === 'Admin' ? 'selected' : ''}>Admin</option>
-                        <option value="Kasir" ${user?.role === 'Kasir' ? 'selected' : ''}>Kasir</option>
-                        <option value="Owner" ${user?.role === 'Owner' ? 'selected' : ''}>Owner</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">No. HP</label>
-                    <input type="tel" class="form-input" id="user-phone" 
-                           value="${user?.phone || ''}" placeholder="08123456789">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Email</label>
-                    <input type="email" class="form-input" id="user-email" 
-                           value="${user?.email || ''}" placeholder="email@contoh.com">
-                </div>
-            </div>
-            <div class="modal-footer" style="padding: 0; border: none; margin-top: var(--space-4);">
-                <button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>
-                <button type="submit" class="btn btn-primary">Simpan</button>
-            </div>
-        </form>
-    `;
-    showModal(title, content);
-}
-
-function editUser(id) {
-    const user = AppState.users.find(u => u.id === id);
-    if (user) {
-        showUserForm(user);
-    }
-}
-
-function saveUser(e) {
+function saveProfile(e) {
     e.preventDefault();
-    const name = document.getElementById('user-name').value;
-    const username = document.getElementById('user-username').value;
-    const password = document.getElementById('user-password').value;
-    const role = document.getElementById('user-role').value;
-    const phone = document.getElementById('user-phone').value;
-    const email = document.getElementById('user-email').value;
 
-    if (AppState.editingUser) {
-        const idx = AppState.users.findIndex(u => u.id === AppState.editingUser.id);
-        AppState.users[idx] = {
-            ...AppState.users[idx],
-            name,
-            username,
-            role,
-            phone,
-            email
-        };
-        // Update password if provided
-        if (password) {
-            AppState.users[idx].password = password;
-        }
-        showToast('User berhasil diupdate');
-    } else {
-        AppState.users.push({
-            id: Utils.generateId(),
-            name,
-            username,
-            password,
-            role,
-            phone,
-            email
-        });
-        showToast('User berhasil ditambahkan');
+    const businessName = document.getElementById('profile-business-name').value.trim();
+    const businessAddress = document.getElementById('profile-business-address').value.trim();
+    const businessPhone = document.getElementById('profile-business-phone').value.trim();
+    const username = document.getElementById('profile-username').value.trim();
+    const password = document.getElementById('profile-password').value;
+
+    if (!businessName || !businessAddress || !businessPhone || !username) {
+        showToast('Lengkapi data profil terlebih dahulu', 'error');
+        return;
     }
+
+    const currentId = AppState.currentUser?.id;
+    const usernameTaken = AppState.availableUsers.find(u => u.username === username && u.id !== currentId);
+    if (usernameTaken) {
+        showToast('Username sudah digunakan', 'error');
+        return;
+    }
+
+    let userIndex = AppState.availableUsers.findIndex(u => u.id === currentId);
+    if (userIndex === -1 && AppState.currentUser?.username) {
+        userIndex = AppState.availableUsers.findIndex(u => u.username === AppState.currentUser.username);
+    }
+
+    const existingUser = userIndex >= 0 ? AppState.availableUsers[userIndex] : (AppState.currentUser || {});
+    const updatedUser = {
+        ...existingUser,
+        id: existingUser.id || Utils.generateId(),
+        username,
+        password: password ? password : existingUser.password,
+        businessName,
+        businessAddress,
+        businessPhone
+    };
+
+    if (userIndex >= 0) {
+        AppState.availableUsers[userIndex] = updatedUser;
+    } else {
+        AppState.availableUsers.push(updatedUser);
+    }
+
+    AppState.currentUser = updatedUser;
+    AppState.settings.businessName = businessName;
+    AppState.settings.businessAddress = businessAddress;
+    AppState.settings.businessPhone = businessPhone;
 
     Storage.save();
-    closeModal();
     render();
-}
-
-function deleteUser(id) {
-    if (confirm('Hapus user ini?')) {
-        AppState.users = AppState.users.filter(u => u.id !== id);
-        Storage.save();
-        render();
-        showToast('User dihapus', 'warning');
-    }
+    showToast('Profil berhasil diperbarui');
 }
 
 // ============================================
@@ -1975,10 +1911,7 @@ window.handleLogin = handleLogin;
 window.handleRegister = handleRegister;
 window.logout = logout;
 window.toggleAuthMode = toggleAuthMode;
-window.showUserForm = showUserForm;
-window.saveUser = saveUser;
-window.editUser = editUser;
-window.deleteUser = deleteUser;
+window.saveProfile = saveProfile;
 window.previewImage = previewImage;
 window.filterProducts = filterProducts;
 window.addToCart = addToCart;
