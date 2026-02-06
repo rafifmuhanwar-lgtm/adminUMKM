@@ -124,7 +124,11 @@ const Utils = {
 // ============================================
 
 const Storage = {
-    save() {
+    key: 'adminUMKM',
+    backupKey: 'adminUMKM_backup',
+    sessionKey: 'adminUMKM_session',
+
+    buildPayload(stripImages = false) {
         const data = {
             availableUsers: AppState.availableUsers,
             // We save the data globally for this simple implementation
@@ -136,21 +140,71 @@ const Storage = {
             users: AppState.users,
             settings: AppState.settings
         };
-        localStorage.setItem('adminUMKM', JSON.stringify(data));
 
-        if (AppState.isLoggedIn && AppState.currentUser) {
-            localStorage.setItem('adminUMKM_session', JSON.stringify(AppState.currentUser));
-        } else {
-            localStorage.removeItem('adminUMKM_session');
+        if (stripImages) {
+            data.products = (data.products || []).map(p => ({
+                ...p,
+                image: p.image && p.image.startsWith('data:') ? null : p.image
+            }));
+        }
+
+        return data;
+    },
+
+    safeParse(raw) {
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw);
+        } catch (err) {
+            console.warn('Gagal membaca data tersimpan', err);
+            return null;
+        }
+    },
+
+    save() {
+        const payload = JSON.stringify(this.buildPayload(false));
+
+        try {
+            localStorage.setItem(this.key, payload);
+            localStorage.setItem(this.backupKey, payload);
+        } catch (err) {
+            const fallbackPayload = JSON.stringify(this.buildPayload(true));
+            try {
+                localStorage.setItem(this.key, fallbackPayload);
+                localStorage.setItem(this.backupKey, fallbackPayload);
+                showToast('Penyimpanan penuh. Foto produk disimpan tanpa gambar.', 'warning');
+            } catch (innerErr) {
+                console.error('Gagal menyimpan data', innerErr);
+            }
+        }
+
+        try {
+            if (AppState.isLoggedIn && AppState.currentUser) {
+                localStorage.setItem(this.sessionKey, JSON.stringify(AppState.currentUser));
+            } else {
+                localStorage.removeItem(this.sessionKey);
+            }
+        } catch (err) {
+            console.error('Gagal menyimpan sesi', err);
         }
     },
 
     load() {
-        const data = localStorage.getItem('adminUMKM');
-        if (data) {
-            const parsed = JSON.parse(data);
+        const parsed = this.safeParse(localStorage.getItem(this.key))
+            || this.safeParse(localStorage.getItem(this.backupKey));
+        if (parsed) {
+            const normalizeNumber = (value, fallback = 0) => {
+                const num = Number(value);
+                return Number.isFinite(num) ? num : fallback;
+            };
+
             AppState.availableUsers = parsed.availableUsers || [];
-            AppState.products = parsed.products || [];
+            AppState.products = (parsed.products || []).map(p => ({
+                ...p,
+                buyPrice: normalizeNumber(p.buyPrice),
+                sellPrice: normalizeNumber(p.sellPrice),
+                stock: normalizeNumber(p.stock)
+            }));
             AppState.transactions = parsed.transactions || [];
             AppState.expenses = parsed.expenses || [];
             AppState.debts = parsed.debts || [];
@@ -158,9 +212,9 @@ const Storage = {
             AppState.settings = parsed.settings || AppState.settings;
         }
 
-        const session = localStorage.getItem('adminUMKM_session');
+        const session = this.safeParse(localStorage.getItem(this.sessionKey));
         if (session) {
-            AppState.currentUser = JSON.parse(session);
+            AppState.currentUser = session;
             AppState.isLoggedIn = true;
             // Load user specific settings if they vary
             if (AppState.currentUser.businessName) {
@@ -794,7 +848,7 @@ function TransactionsPage() {
 }
 
 function TransactionForm() {
-    const availableProducts = AppState.products.filter(p => p.stock > 0);
+    const availableProducts = AppState.products;
     const cartTotal = AppState.cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
 
     return `
@@ -805,8 +859,10 @@ function TransactionForm() {
         <div class="product-grid mb-4">
             ${availableProducts.map(p => {
         const inCart = AppState.cart.find(c => c.productId === p.id);
+        const stockValue = Number.isFinite(Number(p.stock)) ? Number(p.stock) : 0;
+        const isOutOfStock = stockValue <= 0;
         return `
-                    <div class="product-card ${inCart ? 'selected' : ''}" onclick="addToCart('${p.id}')">
+                    <div class="product-card ${inCart ? 'selected' : ''} ${isOutOfStock ? 'out-of-stock' : ''}" onclick="addToCart('${p.id}')">
                         <div class="product-image-container">
                             ${p.image ?
                 `<img src="${p.image}" class="product-image" alt="${p.name}">` :
@@ -815,7 +871,7 @@ function TransactionForm() {
                         </div>
                         <div class="product-card-name">${p.name}</div>
                         <div class="product-card-price">${Utils.formatCurrency(p.sellPrice)}</div>
-                        <div class="product-card-stock">Stok: ${p.stock}</div>
+                        <div class="product-card-stock">Stok: ${stockValue}${isOutOfStock ? ' (Habis)' : ''}</div>
                     </div>
                 `;
     }).join('')}
@@ -892,10 +948,16 @@ function TransactionForm() {
 
 function addToCart(productId) {
     const product = AppState.products.find(p => p.id === productId);
+    if (!product) return;
+    const stockValue = Number.isFinite(Number(product.stock)) ? Number(product.stock) : 0;
+    if (stockValue <= 0) {
+        showToast('Stok habis', 'warning');
+        return;
+    }
     const existingItem = AppState.cart.find(c => c.productId === productId);
 
     if (existingItem) {
-        if (existingItem.qty < product.stock) {
+        if (existingItem.qty < stockValue) {
             existingItem.qty++;
         } else {
             showToast('Stok tidak mencukupi', 'warning');
@@ -916,13 +978,14 @@ function addToCart(productId) {
 function updateCartQty(productId, delta) {
     const item = AppState.cart.find(c => c.productId === productId);
     const product = AppState.products.find(p => p.id === productId);
+    const stockValue = Number.isFinite(Number(product?.stock)) ? Number(product.stock) : 0;
 
     if (item) {
         item.qty += delta;
         if (item.qty <= 0) {
             AppState.cart = AppState.cart.filter(c => c.productId !== productId);
-        } else if (item.qty > product.stock) {
-            item.qty = product.stock;
+        } else if (item.qty > stockValue) {
+            item.qty = stockValue;
             showToast('Stok tidak mencukupi', 'warning');
         }
         render();
