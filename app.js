@@ -30,6 +30,7 @@ const AppState = {
     editingDebt: null,
     editingUser: null,
     transactionTab: 'products',
+    transactionSearch: '',
     reportFilter: 'today'
 };
 
@@ -856,8 +857,44 @@ function setTransactionTab(tab) {
     render();
 }
 
+function TransactionProductGrid(products, query = '') {
+    if (products.length === 0) {
+        const hasQuery = query && query.trim().length > 0;
+        return `
+            <div class="empty-state">
+                <div class="empty-state-icon">📦</div>
+                <div class="empty-state-title">${hasQuery ? 'Produk tidak ditemukan' : 'Belum Ada Produk'}</div>
+                <div class="empty-state-text">${hasQuery ? 'Coba kata kunci lain' : 'Tambahkan produk terlebih dahulu'}</div>
+            </div>
+        `;
+    }
+
+    return products.map(p => {
+        const inCart = AppState.cart.find(c => c.productId === p.id);
+        const stockValue = Number.isFinite(Number(p.stock)) ? Number(p.stock) : 0;
+        const isOutOfStock = stockValue <= 0;
+        return `
+            <div class="product-card ${inCart ? 'selected' : ''} ${isOutOfStock ? 'out-of-stock' : ''}" onclick="addToCart('${p.id}')">
+                <div class="product-image-container">
+                    ${p.image ?
+                `<img src="${p.image}" class="product-image" alt="${p.name}">` :
+                `<span class="product-image-placeholder">📦</span>`
+            }
+                </div>
+                <div class="product-card-name">${p.name}</div>
+                <div class="product-card-price">${Utils.formatCurrency(p.sellPrice)}</div>
+                <div class="product-card-stock">Stok: ${stockValue}${isOutOfStock ? ' (Habis)' : ''}</div>
+            </div>
+        `;
+    }).join('');
+}
+
 function TransactionForm() {
-    const availableProducts = AppState.products;
+    const query = AppState.transactionSearch || '';
+    const normalizedQuery = query.trim().toLowerCase();
+    const availableProducts = normalizedQuery
+        ? AppState.products.filter(p => p.name.toLowerCase().includes(normalizedQuery))
+        : AppState.products;
     const totalItems = AppState.cart.reduce((sum, item) => sum + item.qty, 0);
 
     return `
@@ -869,28 +906,30 @@ function TransactionForm() {
                 </button>
             ` : ''}
         </div>
+
+        <div class="search-bar">
+            <span class="search-icon">🔍</span>
+            <input type="text" class="search-input" placeholder="Cari produk..." 
+                   oninput="filterTransactionProducts(this.value)" id="transaction-search"
+                   value="${query}">
+        </div>
         
-        <div class="product-grid mb-4">
-            ${availableProducts.map(p => {
-        const inCart = AppState.cart.find(c => c.productId === p.id);
-        const stockValue = Number.isFinite(Number(p.stock)) ? Number(p.stock) : 0;
-        const isOutOfStock = stockValue <= 0;
-        return `
-                    <div class="product-card ${inCart ? 'selected' : ''} ${isOutOfStock ? 'out-of-stock' : ''}" onclick="addToCart('${p.id}')">
-                        <div class="product-image-container">
-                            ${p.image ?
-                `<img src="${p.image}" class="product-image" alt="${p.name}">` :
-                `<span class="product-image-placeholder">📦</span>`
-            }
-                        </div>
-                        <div class="product-card-name">${p.name}</div>
-                        <div class="product-card-price">${Utils.formatCurrency(p.sellPrice)}</div>
-                        <div class="product-card-stock">Stok: ${stockValue}${isOutOfStock ? ' (Habis)' : ''}</div>
-                    </div>
-                `;
-    }).join('')}
+        <div class="product-grid mb-4" id="transaction-product-list">
+            ${TransactionProductGrid(availableProducts, query)}
         </div>
     `;
+}
+
+function filterTransactionProducts(query) {
+    AppState.transactionSearch = query;
+    const normalizedQuery = query.trim().toLowerCase();
+    const filtered = normalizedQuery
+        ? AppState.products.filter(p => p.name.toLowerCase().includes(normalizedQuery))
+        : AppState.products;
+    const container = document.getElementById('transaction-product-list');
+    if (container) {
+        container.innerHTML = TransactionProductGrid(filtered, query);
+    }
 }
 
 function CartPage() {
@@ -1916,6 +1955,7 @@ window.addToCart = addToCart;
 window.updateCartQty = updateCartQty;
 window.completeTransaction = completeTransaction;
 window.setTransactionTab = setTransactionTab;
+window.filterTransactionProducts = filterTransactionProducts;
 window.showTransactionHistory = showTransactionHistory;
 window.viewTransaction = viewTransaction;
 window.printInvoice = printInvoice;
