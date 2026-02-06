@@ -29,7 +29,7 @@ const AppState = {
     editingExpense: null,
     editingDebt: null,
     editingUser: null,
-    viewingTransaction: null,
+    transactionTab: 'products',
     reportFilter: 'today'
 };
 
@@ -247,7 +247,7 @@ function navigate(page) {
     AppState.editingExpense = null;
     AppState.editingDebt = null;
     AppState.editingUser = null;
-    AppState.viewingTransaction = null;
+    AppState.transactionTab = 'products';
     render();
     updatePageTitle();
     closeSidebar();
@@ -836,24 +836,38 @@ function TransactionsPage() {
     return `
         <div class="animate-fadeIn">
             <div class="tabs">
-                <button class="tab ${!AppState.viewingTransaction ? 'active' : ''}" 
-                        onclick="setState({viewingTransaction: null})">Transaksi Baru</button>
-                <button class="tab ${AppState.viewingTransaction ? 'active' : ''}" 
-                        onclick="showTransactionHistory()">Riwayat</button>
+                <button class="tab ${AppState.transactionTab === 'products' ? 'active' : ''}" 
+                        onclick="setTransactionTab('products')">Produk</button>
+                <button class="tab ${AppState.transactionTab === 'cart' ? 'active' : ''}" 
+                        onclick="setTransactionTab('cart')">Keranjang</button>
+                <button class="tab ${AppState.transactionTab === 'history' ? 'active' : ''}" 
+                        onclick="setTransactionTab('history')">Riwayat</button>
             </div>
 
-            ${!AppState.viewingTransaction ? TransactionForm() : TransactionHistory()}
+            ${AppState.transactionTab === 'products' ? TransactionForm() :
+            AppState.transactionTab === 'cart' ? CartPage() :
+                TransactionHistory()}
         </div>
     `;
 }
 
+function setTransactionTab(tab) {
+    AppState.transactionTab = tab;
+    render();
+}
+
 function TransactionForm() {
     const availableProducts = AppState.products;
-    const cartTotal = AppState.cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    const totalItems = AppState.cart.reduce((sum, item) => sum + item.qty, 0);
 
     return `
         <div class="section-header">
             <h2 class="section-title">Pilih Produk</h2>
+            ${AppState.cart.length > 0 ? `
+                <button class="btn btn-primary" onclick="setTransactionTab('cart')">
+                    🛒 Keranjang (${totalItems})
+                </button>
+            ` : ''}
         </div>
         
         <div class="product-grid mb-4">
@@ -876,73 +890,63 @@ function TransactionForm() {
                 `;
     }).join('')}
         </div>
+    `;
+}
 
-        ${AppState.cart.length > 0 ? `
-            <div class="section-header">
-                <h2 class="section-title">🛒 Keranjang</h2>
-            </div>
-            
-            ${AppState.cart.map(item => `
-                <div class="cart-item">
-                    <div class="cart-item-info">
-                        <div class="cart-item-name">${item.productName}</div>
-                        <div class="cart-item-price">${Utils.formatCurrency(item.price)}</div>
-                    </div>
-                    <div class="cart-item-qty">
-                        <button class="qty-btn" onclick="updateCartQty('${item.productId}', -1)">-</button>
-                        <span class="qty-value">${item.qty}</span>
-                        <button class="qty-btn" onclick="updateCartQty('${item.productId}', 1)">+</button>
-                    </div>
-                    <div class="cart-item-total">${Utils.formatCurrency(item.price * item.qty)}</div>
-                </div>
-            `).join('')}
+function CartPage() {
+    const cartTotal = AppState.cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
 
-            <div class="cart-summary">
-                <div class="cart-summary-row total">
-                    <span>Total</span>
-                    <span>${Utils.formatCurrency(cartTotal)}</span>
-                </div>
-            </div>
-
-            <div class="form-group mt-4">
-                <label class="form-label">Metode Pembayaran</label>
-                <select class="form-select" id="payment-method">
-                    <option value="Tunai">💵 Tunai</option>
-                    <option value="Transfer">🏦 Transfer Bank</option>
-                    <option value="QRIS">📱 QRIS</option>
-                </select>
-            </div>
-
-            <div class="user-data-section mt-4">
-                <h4 class="form-section-title">📋 Data Customer (untuk Struk)</h4>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label class="form-label">Nama Customer</label>
-                        <input type="text" class="form-input" id="customer-name" placeholder="Nama Pembeli">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label class="form-label">No. HP</label>
-                        <input type="tel" class="form-input" id="customer-phone" placeholder="08123456789">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Email</label>
-                        <input type="email" class="form-input" id="customer-email" placeholder="email@contoh.com">
-                    </div>
-                </div>
-            </div>
-
-            <button class="btn btn-primary btn-lg btn-block mt-4" onclick="completeTransaction()">
-                ✅ Selesaikan Transaksi
-            </button>
-        ` : `
+    if (AppState.cart.length === 0) {
+        return `
             <div class="empty-state">
                 <div class="empty-state-icon">🛒</div>
                 <div class="empty-state-title">Keranjang Kosong</div>
-                <div class="empty-state-text">Pilih produk di atas untuk memulai transaksi</div>
+                <div class="empty-state-text">Pilih produk di tab Produk untuk memulai transaksi</div>
+                <button class="btn btn-primary mt-4" onclick="setTransactionTab('products')">Pilih Produk</button>
             </div>
-        `}
+        `;
+    }
+
+    return `
+        <div class="section-header">
+            <h2 class="section-title">🛒 Keranjang</h2>
+            <button class="btn btn-secondary" onclick="setTransactionTab('products')">+ Tambah Produk</button>
+        </div>
+        
+        ${AppState.cart.map(item => `
+            <div class="cart-item">
+                <div class="cart-item-info">
+                    <div class="cart-item-name">${item.productName}</div>
+                    <div class="cart-item-price">${Utils.formatCurrency(item.price)}</div>
+                </div>
+                <div class="cart-item-qty">
+                    <button class="qty-btn" onclick="updateCartQty('${item.productId}', -1)">-</button>
+                    <span class="qty-value">${item.qty}</span>
+                    <button class="qty-btn" onclick="updateCartQty('${item.productId}', 1)">+</button>
+                </div>
+                <div class="cart-item-total">${Utils.formatCurrency(item.price * item.qty)}</div>
+            </div>
+        `).join('')}
+
+        <div class="cart-summary">
+            <div class="cart-summary-row total">
+                <span>Total</span>
+                <span>${Utils.formatCurrency(cartTotal)}</span>
+            </div>
+        </div>
+
+        <div class="form-group mt-4">
+            <label class="form-label">Metode Pembayaran</label>
+            <select class="form-select" id="payment-method">
+                <option value="Tunai">💵 Tunai</option>
+                <option value="Transfer">🏦 Transfer Bank</option>
+                <option value="QRIS">📱 QRIS</option>
+            </select>
+        </div>
+
+        <button class="btn btn-primary btn-lg btn-block mt-4" onclick="completeTransaction()">
+            ✅ Selesaikan Transaksi
+        </button>
     `;
 }
 
@@ -1006,9 +1010,6 @@ function completeTransaction() {
     }
 
     const paymentMethod = document.getElementById('payment-method')?.value || 'Tunai';
-    const customerName = document.getElementById('customer-name')?.value || '';
-    const customerPhone = document.getElementById('customer-phone')?.value || '';
-    const customerEmail = document.getElementById('customer-email')?.value || '';
     const items = AppState.cart.map(c => ({
         productId: c.productId,
         productName: c.productName,
@@ -1027,12 +1028,7 @@ function completeTransaction() {
         subtotal,
         total: subtotal,
         paymentMethod,
-        profit,
-        customer: {
-            name: customerName,
-            phone: customerPhone,
-            email: customerEmail
-        }
+        profit
     };
 
     // Update stock
@@ -1052,8 +1048,7 @@ function completeTransaction() {
 }
 
 function showTransactionHistory() {
-    AppState.viewingTransaction = 'history';
-    render();
+    setTransactionTab('history');
 }
 
 function TransactionHistory() {
@@ -1090,12 +1085,6 @@ function TransactionHistory() {
 function viewTransaction(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
-
-    const customerInfo = t.customer ? [
-        t.customer.name ? `<div class="invoice-customer-row"><span class="label">Customer:</span> <span class="value">${t.customer.name}</span></div>` : '',
-        t.customer.phone ? `<div class="invoice-customer-row"><span class="label">HP:</span> <span class="value">${t.customer.phone}</span></div>` : '',
-        t.customer.email ? `<div class="invoice-customer-row"><span class="label">Email:</span> <span class="value">${t.customer.email}</span></div>` : ''
-    ].filter(Boolean).join('') : '';
 
     const content = `
         <div class="invoice" id="invoice-receipt">
@@ -1160,12 +1149,6 @@ function viewTransaction(id) {
                 </div>
             </div>
             
-            ${customerInfo ? `
-                <div class="invoice-customer-info">
-                    ${customerInfo}
-                </div>
-            ` : ''}
-            
             <div class="invoice-footer">
                 <p>Terima kasih atas kunjungan Anda!</p>
                 <p>Barang yang sudah dibeli tidak dapat ditukar/dikembalikan</p>
@@ -1184,12 +1167,6 @@ function printInvoice(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
 
-    const customerInfo = t.customer ? [
-        t.customer.name ? `<div style="margin-top: 8px; font-size: 12px;"><strong>Customer:</strong> ${t.customer.name}</div>` : '',
-        t.customer.phone ? `<div style="font-size: 12px;"><strong>HP:</strong> ${t.customer.phone}</div>` : '',
-        t.customer.email ? `<div style="font-size: 12px;"><strong>Email:</strong> ${t.customer.email}</div>` : ''
-    ].filter(Boolean).join('') : '';
-
     const printArea = document.getElementById('print-area');
     printArea.innerHTML = `
         <div class="invoice">
@@ -1199,7 +1176,6 @@ function printInvoice(id) {
                 <div class="invoice-address">${AppState.settings.businessAddress}</div>
                 <div class="invoice-number">${t.invoiceNumber}</div>
                 <div class="invoice-number">${Utils.formatDateTime(t.date)}</div>
-                ${customerInfo ? `<div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ccc;">${customerInfo}</div>` : ''}
             </div>
 
             <table class="invoice-table">
@@ -1247,12 +1223,6 @@ function downloadInvoiceAsImage(id) {
     const t = AppState.transactions.find(tr => tr.id === id);
     if (!t) return;
 
-    const customerInfo = t.customer ? [
-        t.customer.name ? `<div style="margin-top: 8px;"><strong>Customer:</strong> ${t.customer.name}</div>` : '',
-        t.customer.phone ? `<div><strong>HP:</strong> ${t.customer.phone}</div>` : '',
-        t.customer.email ? `<div><strong>Email:</strong> ${t.customer.email}</div>` : ''
-    ].filter(Boolean).join('') : '';
-
     const invoiceContent = `
         <div class="invoice" style="padding: 20px; background: white; max-width: 400px;">
             <div class="invoice-header" style="text-align: center; margin-bottom: 20px;">
@@ -1261,7 +1231,6 @@ function downloadInvoiceAsImage(id) {
                 <div class="invoice-address" style="font-size: 12px; color: #666; margin-top: 4px;">${AppState.settings.businessAddress}</div>
                 <div class="invoice-number" style="font-size: 14px; font-weight: bold; margin-top: 8px;">${t.invoiceNumber}</div>
                 <div class="invoice-number" style="font-size: 12px; color: #666;">${Utils.formatDateTime(t.date)}</div>
-                ${customerInfo ? `<div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ccc; font-size: 12px; text-align: left;">${customerInfo}</div>` : ''}
             </div>
 
             <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
@@ -1946,6 +1915,7 @@ window.filterProducts = filterProducts;
 window.addToCart = addToCart;
 window.updateCartQty = updateCartQty;
 window.completeTransaction = completeTransaction;
+window.setTransactionTab = setTransactionTab;
 window.showTransactionHistory = showTransactionHistory;
 window.viewTransaction = viewTransaction;
 window.printInvoice = printInvoice;

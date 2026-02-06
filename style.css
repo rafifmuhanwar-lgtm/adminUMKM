@@ -1329,8 +1329,15 @@ body {
 
 @media print {
     @page {
-        size: 80mm auto;
-        margin: 5mm;
+        size: 58mm auto;
+        margin: 2mm;
+    }
+
+    html,
+    body {
+        width: 58mm;
+        margin: 0;
+        padding: 0;
     }
 
     body>*:not(.print-area) {
@@ -1342,32 +1349,48 @@ body {
         position: absolute;
         left: 0;
         top: 0;
-        width: 100%;
+        width: 58mm;
         margin: 0;
         padding: 0;
     }
 
     .invoice {
-        max-width: 100% !important;
-        width: 100% !important;
+        max-width: 58mm !important;
+        width: 58mm !important;
         box-shadow: none;
         padding: 0;
         margin: 0;
         border: none;
-        font-size: 12px;
+        font-size: 10px;
     }
 
     .invoice-header {
-        margin-bottom: 10px;
-        padding-bottom: 5px;
+        margin-bottom: 6px;
+        padding-bottom: 4px;
     }
 
     .invoice-logo {
-        font-size: 2rem;
+        font-size: 1.5rem;
     }
 
     .invoice-business-name {
-        font-size: 1.2rem;
+        font-size: 0.95rem;
+    }
+
+    .invoice-address,
+    .invoice-number,
+    .invoice-footer {
+        font-size: 0.65rem;
+    }
+
+    .invoice-table th,
+    .invoice-table td {
+        padding: 4px 2px;
+        font-size: 0.65rem;
+    }
+
+    .invoice-total-row.grand {
+        font-size: 0.8rem;
     }
 
     /* Ensure backgrounds work for images/colors if enabled in print settings */
