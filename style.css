@@ -925,6 +925,11 @@ body {
     margin-bottom: var(--space-6);
 }
 
+/* Center empty state inside grids */
+.product-grid .empty-state {
+    grid-column: 1 / -1;
+}
+
 /* === Section Headers === */
 .section-header {
     display: flex;

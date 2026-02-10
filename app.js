@@ -997,6 +997,11 @@ function TransactionProductGrid(products, query = '') {
                 <div class="empty-state-icon">📦</div>
                 <div class="empty-state-title">${hasQuery ? 'Produk tidak ditemukan' : 'Belum Ada Produk'}</div>
                 <div class="empty-state-text">${hasQuery ? 'Coba kata kunci lain' : 'Tambahkan produk terlebih dahulu'}</div>
+                ${hasQuery ? `
+                    <button class="btn btn-secondary mt-4" onclick="clearTransactionSearch()">Hapus Pencarian</button>
+                ` : `
+                    <button class="btn btn-primary mt-4" onclick="showProductForm()">+ Tambah Produk</button>
+                `}
             </div>
         `;
     }
@@ -1062,6 +1067,13 @@ function filterTransactionProducts(query) {
     if (container) {
         container.innerHTML = TransactionProductGrid(filtered, query);
     }
+}
+
+function clearTransactionSearch() {
+    AppState.transactionSearch = '';
+    const input = document.getElementById('transaction-search');
+    if (input) input.value = '';
+    filterTransactionProducts('');
 }
 
 function CartPage() {
@@ -2033,6 +2045,7 @@ window.showTransactionHistory = showTransactionHistory;
 window.viewTransaction = viewTransaction;
 window.printInvoice = printInvoice;
 window.downloadInvoiceAsImage = downloadInvoiceAsImage;
+window.clearTransactionSearch = clearTransactionSearch;
 window.showExpenseForm = showExpenseForm;
 window.saveExpense = saveExpense;
 window.deleteExpense = deleteExpense;
