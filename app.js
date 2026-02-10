@@ -9,6 +9,12 @@
 // SECTION 1: STATE MANAGEMENT
 // ============================================
 
+const DEFAULT_SETTINGS = {
+    businessName: 'Toko Saya',
+    businessAddress: 'Alamat Toko',
+    businessPhone: '08123456789'
+};
+
 const AppState = {
     isLoggedIn: false,
     currentUser: null,
@@ -19,11 +25,8 @@ const AppState = {
     debts: [],
     cart: [],
     availableUsers: [], // User accounts for login
-    settings: {
-        businessName: 'Toko Saya',
-        businessAddress: 'Alamat Toko',
-        businessPhone: '08123456789'
-    },
+    userDataById: {}, // Per-user data buckets
+    settings: { ...DEFAULT_SETTINGS },
     editingProduct: null,
     editingExpense: null,
     editingDebt: null,
@@ -122,6 +125,94 @@ const Utils = {
 // SECTION 3: STORAGE FUNCTIONS
 // ============================================
 
+function getDefaultSettings() {
+    return { ...DEFAULT_SETTINGS };
+}
+
+function normalizeProducts(products) {
+    const normalizeNumber = (value, fallback = 0) => {
+        const num = Number(value);
+        return Number.isFinite(num) ? num : fallback;
+    };
+
+    return (products || []).map(p => ({
+        ...p,
+        buyPrice: normalizeNumber(p.buyPrice),
+        sellPrice: normalizeNumber(p.sellPrice),
+        stock: normalizeNumber(p.stock)
+    }));
+}
+
+function normalizeUserData(data = {}) {
+    return {
+        products: normalizeProducts(data.products || []),
+        transactions: data.transactions || [],
+        expenses: data.expenses || [],
+        debts: data.debts || [],
+        settings: {
+            ...getDefaultSettings(),
+            ...(data.settings || {})
+        }
+    };
+}
+
+function buildEmptyUserData(overrides = {}) {
+    return {
+        products: [],
+        transactions: [],
+        expenses: [],
+        debts: [],
+        settings: {
+            ...getDefaultSettings(),
+            ...(overrides || {})
+        }
+    };
+}
+
+function syncCurrentUserData() {
+    if (!AppState.currentUser) return;
+    const userId = AppState.currentUser.id || AppState.currentUser.username;
+    if (!userId) return;
+
+    AppState.userDataById[userId] = {
+        products: AppState.products,
+        transactions: AppState.transactions,
+        expenses: AppState.expenses,
+        debts: AppState.debts,
+        settings: { ...AppState.settings }
+    };
+}
+
+function loadUserDataForUser(user) {
+    const userId = user?.id || user?.username;
+    if (!userId) return;
+
+    const stored = AppState.userDataById[userId];
+    if (stored) {
+        const normalized = normalizeUserData(stored);
+        AppState.userDataById[userId] = normalized;
+        AppState.products = normalized.products;
+        AppState.transactions = normalized.transactions;
+        AppState.expenses = normalized.expenses;
+        AppState.debts = normalized.debts;
+        AppState.settings = normalized.settings;
+        return;
+    }
+
+    const seedSettings = {
+        businessName: user?.businessName || DEFAULT_SETTINGS.businessName,
+        businessAddress: user?.businessAddress || DEFAULT_SETTINGS.businessAddress,
+        businessPhone: user?.businessPhone || DEFAULT_SETTINGS.businessPhone
+    };
+    const empty = buildEmptyUserData(seedSettings);
+    AppState.userDataById[userId] = empty;
+    AppState.products = empty.products;
+    AppState.transactions = empty.transactions;
+    AppState.expenses = empty.expenses;
+    AppState.debts = empty.debts;
+    AppState.settings = empty.settings;
+}
+
 const Storage = {
     key: 'adminUMKM',
     backupKey: 'adminUMKM_backup',
@@ -130,8 +221,8 @@ const Storage = {
     buildPayload(stripImages = false) {
         const data = {
             availableUsers: AppState.availableUsers,
-            // We save the data globally for this simple implementation
-            // In a real app, products/transactions would be per user
+            userDataById: AppState.userDataById,
+            // Keep a copy of current user data for backward compatibility
             products: AppState.products,
             transactions: AppState.transactions,
             expenses: AppState.expenses,
@@ -144,6 +235,20 @@ const Storage = {
                 ...p,
                 image: p.image && p.image.startsWith('data:') ? null : p.image
             }));
+
+            if (data.userDataById) {
+                const sanitized = {};
+                Object.entries(data.userDataById).forEach(([id, userData]) => {
+                    sanitized[id] = {
+                        ...userData,
+                        products: (userData.products || []).map(p => ({
+                            ...p,
+                            image: p.image && p.image.startsWith('data:') ? null : p.image
+                        }))
+                    };
+                });
+                data.userDataById = sanitized;
+            }
         }
 
         return data;
@@ -160,6 +265,7 @@ const Storage = {
     },
 
     save() {
+        syncCurrentUserData();
         const payload = JSON.stringify(this.buildPayload(false));
 
         try {
@@ -190,35 +296,49 @@ const Storage = {
     load() {
         const parsed = this.safeParse(localStorage.getItem(this.key))
             || this.safeParse(localStorage.getItem(this.backupKey));
-        if (parsed) {
-            const normalizeNumber = (value, fallback = 0) => {
-                const num = Number(value);
-                return Number.isFinite(num) ? num : fallback;
-            };
+        const session = this.safeParse(localStorage.getItem(this.sessionKey));
 
+        if (parsed) {
             AppState.availableUsers = parsed.availableUsers || [];
-            AppState.products = (parsed.products || []).map(p => ({
-                ...p,
-                buyPrice: normalizeNumber(p.buyPrice),
-                sellPrice: normalizeNumber(p.sellPrice),
-                stock: normalizeNumber(p.stock)
-            }));
-            AppState.transactions = parsed.transactions || [];
-            AppState.expenses = parsed.expenses || [];
-            AppState.debts = parsed.debts || [];
-            AppState.settings = parsed.settings || AppState.settings;
+            const rawUserData = parsed.userDataById || {};
+            const normalizedById = {};
+            Object.entries(rawUserData).forEach(([id, data]) => {
+                normalizedById[id] = normalizeUserData(data);
+            });
+            AppState.userDataById = normalizedById;
+
+            const legacyHasData = !!(parsed.products || parsed.transactions || parsed.expenses || parsed.debts || parsed.settings);
+            const hasUserBuckets = Object.keys(AppState.userDataById).length > 0;
+            if (!hasUserBuckets && legacyHasData) {
+                const legacyData = normalizeUserData({
+                    products: parsed.products || [],
+                    transactions: parsed.transactions || [],
+                    expenses: parsed.expenses || [],
+                    debts: parsed.debts || [],
+                    settings: parsed.settings || {}
+                });
+                const targetUser = session || AppState.availableUsers[0];
+                if (targetUser) {
+                    const targetId = targetUser.id || targetUser.username;
+                    if (targetId) {
+                        AppState.userDataById[targetId] = legacyData;
+                    }
+                }
+            }
         }
 
-        const session = this.safeParse(localStorage.getItem(this.sessionKey));
         if (session) {
             AppState.currentUser = session;
             AppState.isLoggedIn = true;
-            // Load user specific settings if they vary
-            if (AppState.currentUser.businessName) {
-                AppState.settings.businessName = AppState.currentUser.businessName;
-                AppState.settings.businessAddress = AppState.currentUser.businessAddress;
-                AppState.settings.businessPhone = AppState.currentUser.businessPhone;
-            }
+            loadUserDataForUser(AppState.currentUser);
+        } else {
+            AppState.currentUser = null;
+            AppState.isLoggedIn = false;
+            AppState.products = [];
+            AppState.transactions = [];
+            AppState.expenses = [];
+            AppState.debts = [];
+            AppState.settings = getDefaultSettings();
         }
     }
 };
@@ -490,9 +610,8 @@ function handleLogin(e) {
     if (user) {
         AppState.isLoggedIn = true;
         AppState.currentUser = user;
-        AppState.settings.businessName = user.businessName;
-        AppState.settings.businessAddress = user.businessAddress;
-        AppState.settings.businessPhone = user.businessPhone;
+        AppState.currentPage = 'dashboard';
+        loadUserDataForUser(user);
 
         Storage.save();
         showToast('Login berhasil! Selamat datang ' + user.username);
@@ -525,17 +644,35 @@ function handleRegister(e) {
     };
 
     AppState.availableUsers.push(newUser);
+    AppState.isLoggedIn = true;
+    AppState.currentUser = newUser;
+    AppState.currentPage = 'dashboard';
+
+    const newUserData = buildEmptyUserData({
+        businessName,
+        businessAddress,
+        businessPhone
+    });
+    AppState.userDataById[newUser.id] = newUserData;
+    AppState.products = newUserData.products;
+    AppState.transactions = newUserData.transactions;
+    AppState.expenses = newUserData.expenses;
+    AppState.debts = newUserData.debts;
+    AppState.settings = newUserData.settings;
+    authMode = 'login';
+
     Storage.save();
 
-    showToast('Registrasi berhasil! Silakan login.');
-    authMode = 'login';
+    showToast('Registrasi berhasil! Selamat datang ' + newUser.username);
     render();
 }
 
 function logout() {
     if (confirm('Apakah Anda yakin ingin keluar?')) {
+        syncCurrentUserData();
         AppState.isLoggedIn = false;
         AppState.currentUser = null;
+        authMode = 'login';
         Storage.save();
         render();
     }
